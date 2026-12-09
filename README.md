@@ -1,46 +1,29 @@
 # ModbusResponder
 
-A minimal, dependency-free **Modbus TCP responder** for Arduino. It serves
-sensor/IO data as **holding registers** to a PLC or SCADA master using a single
-Modbus function code — Read Holding Registers (FC03) — without the RAM and flash
-overhead of a full Modbus library.
+A tiny Modbus TCP server for Arduino. It answers one kind of request, Read Holding Registers (function code 03), so a PLC or SCADA system can read values from your board without pulling in a full Modbus library.
 
-Originally built for an Allen-Bradley PLC integration on my JLab SRGS
-project, where every byte (2048 total) of SRAM on an AVR board mattered.
+I wrote it during my summer at Jefferson Lab (SRGS internship). I was reading cryogenic pressure transducers with an Arduino and serving the readings to an Allen-Bradley PLC, and the standard Modbus library didn't leave enough of the board's 2 KB of RAM for anything else. The PLC only ever asks for holding registers, so I wrote a server that handles exactly that. It freed up about 1 KB of RAM and 11 KB of flash.
 
-- **Header-only** — nothing to compile separately, no dependencies beyond the
-  Arduino core.
-- **Transport-agnostic** — works with any object implementing the Arduino
-  `Client` interface (Ethernet, WiFi, etc.).
-- **You own the data** — the responder reads from a register array that your
-  sketch fills however it likes (ADC reads, calculations, other sensors).
+It's header-only and has no dependencies besides the Arduino core. It works with anything that implements Arduino's `Client` class (Ethernet, WiFi, and so on). Your sketch owns the register array and fills it however you want; the library just answers requests for it.
 
-## Installation
+## Installing
 
-**Library Manager (recommended):** in the Arduino IDE, open
-**Sketch → Include Library → Manage Libraries…**, search for `ModbusResponder`,
-and click **Install**.
+In the Arduino IDE: Sketch → Include Library → Manage Libraries, search for `ModbusResponder`, and install.
 
-**Manual:** download this repository as a ZIP and use
-**Sketch → Include Library → Add .ZIP Library…**.
+Or download this repo as a ZIP and use Sketch → Include Library → Add .ZIP Library.
 
 ## Quick start
 
 ```cpp
-#define MODBUS_MAX_REGS 2        // size the buffer for your project
+#define MODBUS_MAX_REGS 2        // how many registers you're serving
 #include <ModbusResponder.h>
 
 uint16_t holdingRegs[MODBUS_MAX_REGS] = { 0 };
 ModbusResponder responder(holdingRegs, MODBUS_MAX_REGS, /* baseAddr */ 0);
 
-// In your loop, when a client has data available:
-responder.serve(client);         // client is any Arduino Client (e.g. EthernetClient)
+// in loop(), when a client has data:
+responder.serve(client);         // any Arduino Client, e.g. EthernetClient
 ```
-
-`ModbusResponder` doesn't know or care where register values come from: your
-sketch owns the array and updates it however it needs to. This is what makes it
-reusable across 1-channel, 2-channel, or N-channel projects — only
-`MODBUS_MAX_REGS` and your own update loop change.
 
 ## API
 
@@ -48,63 +31,34 @@ reusable across 1-channel, 2-channel, or N-channel projects — only
 ModbusResponder(uint16_t* regs, uint16_t regCount, uint16_t regBaseAddr);
 ```
 
-| Parameter     | Meaning                                                        |
-|---------------|----------------------------------------------------------------|
-| `regs`        | Pointer to your holding-register array (you own and update it). |
-| `regCount`    | Number of registers in that array (clamped to `MODBUS_MAX_REGS`). |
-| `regBaseAddr` | Modbus address that `regs[0]` corresponds to.                   |
+| Parameter     | What it is |
+|---------------|------------|
+| `regs`        | Your holding-register array. You own it and update it. |
+| `regCount`    | How many registers are in it (capped at `MODBUS_MAX_REGS`). |
+| `regBaseAddr` | The Modbus address that `regs[0]` maps to. |
 
 ```cpp
 bool serve(Client& client);
 ```
 
-Handle one request from a connected client. Call it once per loop iteration when
-the client has data available. Returns `false` if the connection should be
-dropped (framing error, short read, or closed socket).
+Handles one request. Call it once per loop when the client has data. It returns `false` if you should drop the connection (bad framing, short read, or the socket closed).
 
-### Sizing the buffer
+### Why you set `MODBUS_MAX_REGS` yourself
 
-Define `MODBUS_MAX_REGS` **before** including the header to size the internal I/O
-buffer. It defaults to `125` (the FC03 spec maximum) if left undefined, which
-reserves more RAM than most projects need — so set it to your channel count:
-
-```cpp
-#define MODBUS_MAX_REGS 2
-#include <ModbusResponder.h>
-```
-
-Because a `#define` in your sketch can only reach code in a header (not a
-separately compiled `.cpp`), this library is intentionally header-only so the
-buffer is sized at your include site.
+Define it before the `#include` to size the internal buffer. If you don't, it defaults to 125, the most FC03 allows, which wastes RAM on small boards. This is also why the library is header-only: a `#define` in your sketch can only reach code in a header, not a separately compiled `.cpp`.
 
 ## Examples
 
-- **[BasicHoldingRegisters](examples/BasicHoldingRegisters)** — the smallest
-  possible sketch: serves two registers with demo values over Ethernet. Start
-  here to learn the API.
-- **[example_transducer](examples/example_transducer)** — a real deployment
-  using the library: two 4-20mA pressure transducers read via ADC + shunt
-  resistor, filtered, and served as holding registers to a cryogenics PLC.
-- **[real_transducer](examples/real_transducer)** — the original, hand-rolled
-  version this library was distilled from. It handles the Modbus framing and
-  FC03 reply *inline*, without the library, so you can see exactly what
-  `ModbusResponder::serve()` does internally.
+- **BasicHoldingRegisters**: the smallest working sketch. Serves two registers with demo values over Ethernet.
+- **example_transducer**: the real use case. Two 4–20 mA pressure transducers read through a shunt resistor and the ADC, filtered, and served to a PLC.
+- **real_transducer**: the original hand-written version I pulled this library out of. It does the Modbus framing inline, so you can see what `serve()` is doing under the hood.
 
-## Scope and limitations
+## Limits
 
-This library implements only **Read Holding Registers (FC03) over Modbus TCP**.
-Any other function code returns an "illegal function" exception (0x01), and
-out-of-range requests return "illegal data address" (0x02). If you need write
-support, multiple function codes, or Modbus RTU/RS-485, use the fuller-featured
-[ArduinoModbus](https://github.com/arduino-libraries/ArduinoModbus) library
-instead. This project deliberately trades that flexibility for a tiny footprint.
+Only Read Holding Registers over Modbus TCP. Any other function code gets an "illegal function" exception (0x01), and out-of-range requests get "illegal data address" (0x02). If you need writes, more function codes, or Modbus RTU over RS-485, use [ArduinoModbus](https://github.com/arduino-libraries/ArduinoModbus) instead. This library trades all of that for being small.
 
-## Protocol reference
-
-- Modbus Application Protocol V1.1b3 — https://www.modbus.org/specs.php
-- MBAP framing + FC03 are implemented inline in
-  [`src/ModbusResponder.h`](src/ModbusResponder.h).
+Protocol reference: [Modbus Application Protocol v1.1b3](https://www.modbus.org/specs.php).
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache 2.0. See [LICENSE](LICENSE).
