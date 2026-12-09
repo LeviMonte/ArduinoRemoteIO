@@ -1,29 +1,19 @@
 /*
-  real_transducer - the from-scratch reference behind ModbusResponder.
+  real_transducer: my original version, before I turned it into a library.
 
-  This sketch is the ORIGINAL, hand-rolled version of the JLab SRGS
-  cryogenics reader. It does NOT use the ModbusResponder library: instead
-  it handles the Modbus TCP framing and Read Holding Registers (FC03) reply
-  inline, in serveModbusRequest() below. The library was distilled from
-  exactly this code, so it's kept here as a reference for anyone who wants
-  to see what ModbusResponder::serve() does internally, or who needs to
-  customize the protocol handling beyond what the library exposes.
+  This doesn't use ModbusResponder. It does the Modbus TCP framing and the
+  Read Holding Registers reply by hand in serveModbusRequest(). I kept it
+  so you can see what serve() is doing under the hood. For normal use,
+  look at example_transducer instead.
 
-  For everyday use, prefer the `example_transducer` sketch, which does the
-  same job using the library. See `BasicHoldingRegisters` for the minimal
-  API introduction.
+  It reads two 4-20 mA transducers (channel 0 = static pressure,
+  channel 1 = differential pressure) through 250 ohm shunts and serves
+  the current in hundredths of a mA. Integer math only, since the chip
+  has no floating point hardware.
 
-  Function: reads two 4-20mA current-loop signals from 24V transducers
-  (channel 0 = static pressure, channel 1 = differential pressure). Each
-  loop drops across its own 250-ohm shunt; the ADC reads the shunt voltage
-  and the result is served as current in centi-mA (hundredths of a mA).
-
-  All math is integer-only: AVR chips have no FPU, so floating point is
-  emulated and slow.
-
-  The inline responder replaced the ArduinoModbus library, which cost
-  ~700 bytes of static RAM (of 2048), ~300 bytes of runtime heap, and
-  ~11 KB of flash for this single-function-code use case.
+  Writing the Modbus part myself instead of using ArduinoModbus saved
+  about 700 bytes of RAM (out of 2048), about 300 bytes of heap, and
+  about 11 KB of flash.
 */
 
 #include <SPI.h>
