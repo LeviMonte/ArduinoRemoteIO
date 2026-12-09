@@ -1,20 +1,17 @@
 /*
-  Pressure Reader - example for ArduinoRemoteIO
-  based on JLab SRGS Cryogenics Project
+  Pressure reader using ModbusResponder.
+  This is the setup I used for my Jefferson Lab (SRGS) cryogenics project.
 
-  Reads 4-20mA current loop signals from 24V transducers. Each loop
-  drops across its own 250-ohm shunt; the ADC reads the shunt voltage
-  and the result is served as current in centi-mA over Modbus TCP
-  (Read Holding Registers).
+  Reads 4-20 mA signals from two 24 V pressure transducers. Each loop runs
+  through a 250 ohm shunt, the ADC reads the voltage across it, and the
+  current (in hundredths of a mA) gets served to the PLC over Modbus TCP.
 */
 #include <SPI.h>
 #include <Ethernet.h>
 #include "constants.h"
 
-// MODBUS_MAX_REGS must be defined *before* including ModbusResponder.h.
-// Deriving it directly from NUM_HOLDING_REGS means there's only one
-// number to maintain in this whole sketch - the buffer size and the
-// register count can no longer drift apart.
+// MODBUS_MAX_REGS has to be set before the #include. Setting it from
+// NUM_HOLDING_REGS means there's only one number to change if you add channels.
 #define MODBUS_MAX_REGS NUM_HOLDING_REGS
 #include <ModbusResponder.h>
 
@@ -22,7 +19,7 @@
 #define USE_STATIC_IP 1
 
 #if USE_STATIC_IP
-IPAddress staticIP(192, 168, 0, 177); // >>> CUSTOMIZE: match your PLC's subnet
+IPAddress staticIP(192, 168, 0, 177); // change to match your PLC's subnet
 #endif
 
 EthernetServer ethServer(MODBUS_PORT);
@@ -30,18 +27,11 @@ EthernetServer ethServer(MODBUS_PORT);
 uint16_t holdingRegs[NUM_HOLDING_REGS] = { 0 };
 ModbusResponder responder(holdingRegs, NUM_HOLDING_REGS, HOLDING_REG_ADDR);
 
-// ============================================================
-// >>> CUSTOMIZE HERE for 1, 2, or N channels <
-// Set NUM_CHANNELS and list one analog pin per channel in
-// ANALOG_PINS. Everything below (filtering, register updates)
-// already loops over NUM_CHANNELS, so this is the only place
-// you need to touch to scale up or down.
-// (Also update NUM_HOLDING_REGS in constants.h to match - that's
-// the only other number tied to channel count.)
-// ============================================================
+// Channels: set NUM_CHANNELS and list one analog pin per channel.
+// Everything below loops over NUM_CHANNELS, so this is the only place to
+// change (plus NUM_HOLDING_REGS in constants.h).
 const uint8_t NUM_CHANNELS = 2;
 const uint8_t ANALOG_PINS[NUM_CHANNELS] = { PRESSURE_PIN, DP_PIN };
-// ============================================================
 
 const uint8_t NUM_SAMPLES = 8;
 uint16_t samples[NUM_CHANNELS][NUM_SAMPLES];
@@ -74,7 +64,7 @@ void setup() {
 #endif
 }
 
-// Updates the running sum for one channel and returns the filtered raw reading
+// Moving average: updates the running sum for one channel and returns the average
 uint16_t readFilteredRaw(uint8_t ch) {
   uint16_t raw = analogRead(ANALOG_PINS[ch]);
   sampleSum[ch] -= samples[ch][sampleIndex[ch]];
@@ -88,12 +78,8 @@ uint16_t readFilteredRaw(uint8_t ch) {
 void updateHoldingRegisters() {
   for (uint8_t ch = 0; ch < NUM_CHANNELS; ch++) {
     uint16_t avgRaw = readFilteredRaw(ch);
-    // ============================================================
-    // >>> CUSTOMIZE HERE if your scaling math differs per channel <
-    // This assumes all channels share the same VREF/shunt/range.
-    // If channels need different scaling, swap these constants for
-    // per-channel arrays the same way ANALOG_PINS is one.
-    // ============================================================
+    // Assumes every channel uses the same shunt and reference voltage.
+    // If yours don't, make these per-channel arrays like ANALOG_PINS.
     uint32_t centiMA = ((uint32_t)avgRaw * VREF_MV * 100UL) / ((uint32_t)ADC_MAX * SHUNT_OHMS);
     holdingRegs[ch] = constrain((uint16_t)centiMA, CURRENT_MIN_MA * 100, CURRENT_MAX_MA * 100);
 #if DEBUG_SERIAL
