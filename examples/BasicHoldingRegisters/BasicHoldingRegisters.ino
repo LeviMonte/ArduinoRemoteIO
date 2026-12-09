@@ -1,24 +1,22 @@
 /*
-  BasicHoldingRegisters - minimal example for the ModbusResponder library.
+  BasicHoldingRegisters: the simplest ModbusResponder example.
 
-  Serves two holding registers over Modbus TCP (function code 0x03) to a
-  PLC or any Modbus master. This example fills the registers with simple
-  demo values so you can focus on the library's API; a real sketch would
-  write sensor readings into holdingRegs[] instead.
+  Serves two holding registers over Modbus TCP. The values are just a
+  counter and the seconds since boot so you can see them change from the
+  PLC side. In a real sketch you'd put sensor readings in holdingRegs[].
 
-  Wiring: an Arduino with a W5x00 Ethernet shield/module (uses the built-in
-  Ethernet library). Adapt the transport to your board as needed - the
-  responder works with any object implementing the Arduino Client interface.
+  Hardware: an Arduino with a W5x00 Ethernet shield. Any board with an
+  Arduino Client (Ethernet or WiFi) should work.
 
   Register map (base address 0):
-    holdingRegs[0] -> Modbus address 0
-    holdingRegs[1] -> Modbus address 1
+    holdingRegs[0] = Modbus address 0
+    holdingRegs[1] = Modbus address 1
 */
 
 #include <SPI.h>
 #include <Ethernet.h>
 
-// Size the responder's buffer BEFORE including the header (see library docs).
+// Set this before the #include (see the README)
 #define MODBUS_MAX_REGS 2
 #include <ModbusResponder.h>
 
@@ -32,8 +30,8 @@ uint16_t holdingRegs[MODBUS_MAX_REGS] = { 0 };
 ModbusResponder responder(holdingRegs, MODBUS_MAX_REGS, /* baseAddr */ 0);
 
 void updateRegisters() {
-  // Replace this with your own data source (analogRead, sensor libraries, etc.).
-  holdingRegs[0]++;               // a counter, just to show live values
+  // Swap this out for your own readings (analogRead, a sensor library, etc.)
+  holdingRegs[0]++;               // counter, just so you can see it update
   holdingRegs[1] = millis() / 1000; // seconds since boot
 }
 
@@ -49,7 +47,7 @@ void loop() {
   EthernetClient client = ethServer.available();
   if (client) {
     while (client.connected()) {
-      updateRegisters();          // keep values fresh while the master is polling
+      updateRegisters();          // keep values updated while the PLC is polling
       if (client.available()) {
         if (!responder.serve(client)) {
           client.stop();
